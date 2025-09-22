@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>Pakistan Map Viewer - PMTiles & GeoJSON</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <style>
+    body, html { 
+      margin: 0; 
+      padding: 0; 
+      height: 100%; 
+      font-family: Arial, sans-serif;
+    }
+    #map { 
+      width: 100%; 
+      height: 100vh; 
+    }
+    .map-overlay {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(255, 255, 255, 0.9);
+      padding: 10px;
+      border-radius: 5px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+      z-index: 1000;
+    }
+    .map-overlay h3 {
+      margin: 0 0 10px 0;
+      font-size: 14px;
+    }
+    .layer-toggle {
+      margin: 5px 0;
+    }
+    .layer-toggle input {
+      margin-right: 5px;
+    }
+  </style>
+
+  <!-- MapLibre CSS -->
+  <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet"/>
+</head>
+<body>
+  <div id="map"></div>
+  
+  <div class="map-overlay">
+    <h3>Map Layers</h3>
+    <div class="layer-toggle">
+      <input type="checkbox" id="pmtiles-toggle" checked>
+      <label for="pmtiles-toggle">PMTiles Layer</label>
+    </div>
+    <div class="layer-toggle">
+      <input type="checkbox" id="geojson-toggle" checked>
+      <label for="geojson-toggle">GeoJSON Layer</label>
+    </div>
+    <div class="layer-toggle">
+      <input type="checkbox" id="water-toggle" checked>
+      <label for="water-toggle">Water Areas</label>
+    </div>
+    <div class="layer-toggle">
+      <input type="checkbox" id="traffic-toggle" checked>
+      <label for="traffic-toggle">Traffic Points</label>
+    </div>
+    <div class="layer-toggle">
+      <input type="checkbox" id="trafac-toggle" checked>
+      <label for="trafac-toggle">Trafac Points</label>
+    </div>
+  </div>
+     <div class="layer-toggle">
+      <input type="checkbox" id="traffic-toggle" checked>
+      <label for="trafac-toogle"> NTS Points</label>
+    </div>
+  </div>
+
+  <!-- MapLibre JS -->
+  <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+  
+  <!-- PMTiles JS -->
+  <script src="https://unpkg.com/pmtiles@3.0.6/dist/pmtiles.js"></script>
+
+  <script>
+    // Register pmtiles protocol
+    let protocol = new pmtiles.Protocol();
+    maplibregl.addProtocol("pmtiles", protocol.tile);
+
+    // Initialize map with a basic style
+    const map = new maplibregl.Map({
+      container: "map",
+      style: {
+        version: 8,
+        sources: {},
+        layers: [
+          {
+            id: "background",
+            type: "background",
+            paint: {
+              "background-color": "#f0f8ff"
+            }
+          }
+        ]
+      },
+      center: [69.3451, 30.3753], // Pakistan center
+      zoom: 5
+    });
+
+    // Add navigation controls
+    map.addControl(new maplibregl.NavigationControl());
+
+    // Wait for map to load
+    map.on('load', async () => {
+      console.log('Map loaded, adding layers...');
+
+      // Add PMTiles source and layer
+      try {
+        map.addSource('pakistan-pmtiles', {
+          type: 'vector',
+          url: 'pmtiles://./pakistan.pmtiles'
+        });
+
+        // Add PMTiles layer (assuming it contains polygon data)
+        map.addLayer({
+          id: 'pakistan-pmtiles-fill',
+          type: 'fill',
+          source: 'pakistan-pmtiles',
+          'source-layer': 'default', // This might need adjustment based on your PMTiles structure
+          paint: {
+            'fill-color': '#6699cc',
+            'fill-opacity': 0.4
+          }
+        });
+
+        map.addLayer({
+          id: 'pakistan-pmtiles-stroke',
+          type: 'line',
+          source: 'pakistan-pmtiles',
+          'source-layer': 'default',
+          paint: {
+            'line-color': '#4477aa',
+            'line-width': 1
+          }
+        });
+
+        console.log('PMTiles layers added successfully');
+      } catch (error) {
+        console.error('Error adding PMTiles:', error);
+      }
+
+      // Load and add GeoJSON data
+      try {
+        const response = await fetch('./pakistan.geojson');
+        const geojsonData = await response.json();
+        
+        map.addSource('pakistan-geojson', {
+          type: 'geojson',
+          data: geojsonData
+        });
+
+        // Add GeoJSON fill layer
+        map.addLayer({
+          id: 'pakistan-geojson-fill',
+          type: 'fill',
+          source: 'pakistan-geojson',
+          paint: {
+            'fill-color': '#ff6b6b',
+            'fill-opacity': 0.3
+          }
+        });
+
+        // Add GeoJSON stroke layer
+        map.addLayer({
+          id: 'pakistan-geojson-stroke',
+          type: 'line',
+          source: 'pakistan-geojson',
+          paint: {
+            'line-color': '#ee5a52',
+            'line-width': 2
+          }
+        });
+
+        console.log('GeoJSON layers added successfully');
+
+        // Fit map to GeoJSON bounds
+        const bounds = new maplibregl.LngLatBounds();
+        
+        function addCoordinatesToBounds(coordinates) {
+          if (Array.isArray(coordinates[0])) {
+            coordinates.forEach(coord => addCoordinatesToBounds(coord));
+          } else {
+            bounds.extend(coordinates);
+          }
+        }
+
+        geojsonData.features.forEach(feature => {
+          if (feature.geometry.coordinates) {
+            addCoordinatesToBounds(feature.geometry.coordinates);
+          }
+        });
+
+        if (!bounds.isEmpty()) {
+          map.fitBounds(bounds, { padding: 50 });
+        }
+
+      } catch (error) {
+        console.error('Error loading GeoJSON:', error);
+      }
+
+      // Load and add Water GeoJSON data
+      try {
+        const waterResponse = await fetch('./features/WATER.geojson');
+        const waterData = await waterResponse.json();
+        
+        map.addSource('water-geojson', {
+          type: 'geojson',
+          data: waterData
+        });
+
+        // Add Water fill layer with blue styling
+        map.addLayer({
+          id: 'water-fill',
+          type: 'fill',
+          source: 'water-geojson',
+          paint: {
+            'fill-color': '#4a90e2',
+            'fill-opacity': 0.6
+          }
+        });
+
+        // Add Water stroke layer
+        map.addLayer({
+          id: 'water-stroke',
+          type: 'line',
+          source: 'water-geojson',
+          paint: {
+            'line-color': '#2171b5',
+            'line-width': 1.5
+          }
+        });
+
+        console.log('Water GeoJSON layers added successfully');
+
+      } catch (error) {
+        console.error('Error loading Water GeoJSON:', error);
+      }
+
+      // Load and add Traffic GeoJSON data
+      try {
+        const trafficResponse = await fetch('./features/TRAFFIC.geojson');
+        const trafficData = await trafficResponse.json();
+        
+        map.addSource('traffic-geojson', {
+          type: 'geojson',
+          data: trafficData
+        });
+
+        // Add Traffic points layer with red styling
+        map.addLayer({
+          id: 'traffic-points',
+          type: 'circle',
+          source: 'traffic-geojson',
+          paint: {
+            'circle-color': '#ff4444',
+            'circle-radius': 4,
+            'circle-stroke-color': '#cc0000',
+            'circle-stroke-width': 1,
+            'circle-opacity': 0.8
+          }
+        });
+
+        console.log('Traffic GeoJSON layers added successfully');
+
+      } catch (error) {
+        console.error('Error loading Traffic GeoJSON:', error);
+      }
+
+      // Load and add Trafac GeoJSON data
+      try {
+        const trafacResponse = await fetch('./features/trafac.geojson');
+        const trafacData = await trafacResponse.json();
+        
+        map.addSource('trafac-geojson', {
+          type: 'geojson',
+          data: trafacData
+        });
+
+        // Add Trafac points layer with yellow styling
+        map.addLayer({
+          id: 'trafac-points',
+          type: 'circle',
+          source: 'trafac-geojson',
+          paint: {
+            'circle-color': '#ffdd44',
+            'circle-radius': 4,
+            'circle-stroke-color': '#cc9900',
+            'circle-stroke-width': 1,
+            'circle-opacity': 0.8
+          }
+        });
+
+        console.log('Trafac GeoJSON layers added successfully');
+
+      } catch (error) {
+        console.error('Error loading Trafac GeoJSON:', error);
+      }
+
+      // Add click handlers for feature inspection
+      map.on('click', 'pakistan-geojson-fill', (e) => {
+        const properties = e.features[0].properties;
+        let popupContent = '<h3>GeoJSON Feature</h3>';
+        for (const [key, value] of Object.entries(properties)) {
+          popupContent += `<p><strong>${key}:</strong> ${value}</p>`;
+        }
+        
+        new maplibregl.Popup()
+          .setLngLat(e.lngLat)
+          .setHTML(popupContent)
+          .addTo(map);
+      });
+
+      // Add click handlers for water features
+      map.on('click', 'water-fill', (e) => {
+        const properties = e.features[0].properties;
+        let popupContent = '<h3>Water Area</h3>';
+        if (Object.keys(properties).length > 0) {
+          for (const [key, value] of Object.entries(properties)) {
+            popupContent += `<p><strong>${key}:</strong> ${value}</p>`;
+          }
+        } else {
+          popupContent += '<p>Water body feature</p>';
+        }
+        
+        new maplibregl.Popup()
+          .setLngLat(e.lngLat)
+          .setHTML(popupContent)
+          .addTo(map);
+      });
+
+      // Add click handlers for traffic features
+      map.on('click', 'traffic-points', (e) => {
+        const properties = e.features[0].properties;
+        const coordinates = e.features[0].geometry.coordinates;
+        let popupContent = '<h3>Traffic Point</h3>';
+        popupContent += `<p><strong>Location:</strong> ${coordinates[1].toFixed(6)}, ${coordinates[0].toFixed(6)}</p>`;
+        if (Object.keys(properties).length > 0) {
+          for (const [key, value] of Object.entries(properties)) {
+            popupContent += `<p><strong>${key}:</strong> ${value}</p>`;
+          }
+        } else {
+          popupContent += '<p>Traffic monitoring point</p>';
+        }
+        
+        new maplibregl.Popup()
+          .setLngLat(e.lngLat)
+          .setHTML(popupContent)
+          .addTo(map);
+      });
+
+      // Add click handlers for trafac features
+      map.on('click', 'trafac-points', (e) => {
+        const properties = e.features[0].properties;
+        const coordinates = e.features[0].geometry.coordinates;
+        let popupContent = '<h3>Trafac Point</h3>';
+        popupContent += `<p><strong>Location:</strong> ${coordinates[1].toFixed(6)}, ${coordinates[0].toFixed(6)}</p>`;
+        if (Object.keys(properties).length > 0) {
+          for (const [key, value] of Object.entries(properties)) {
+            popupContent += `<p><strong>${key}:</strong> ${value}</p>`;
+          }
+        } else {
+          popupContent += '<p>Trafac monitoring point</p>';
+        }
+        
+        new maplibregl.Popup()
+          .setLngLat(e.lngLat)
+          .setHTML(popupContent)
+          .addTo(map);
+      });
+
+      // Change cursor on hover
+      map.on('mouseenter', 'pakistan-geojson-fill', () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+
+      map.on('mouseleave', 'pakistan-geojson-fill', () => {
+        map.getCanvas().style.cursor = '';
+      });
+
+      // Change cursor on hover for water features
+      map.on('mouseenter', 'water-fill', () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+
+      map.on('mouseleave', 'water-fill', () => {
+        map.getCanvas().style.cursor = '';
+      });
+
+      // Change cursor on hover for traffic features
+      map.on('mouseenter', 'traffic-points', () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+
+      map.on('mouseleave', 'traffic-points', () => {
+        map.getCanvas().style.cursor = '';
+      });
+
+      // Change cursor on hover for trafac features
+      map.on('mouseenter', 'trafac-points', () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+
+      map.on('mouseleave', 'trafac-points', () => {
+        map.getCanvas().style.cursor = '';
+      });
+    });
+
+    // Layer toggle functionality
+    document.getElementById('pmtiles-toggle').addEventListener('change', (e) => {
+      const visibility = e.target.checked ? 'visible' : 'none';
+      if (map.getLayer('pakistan-pmtiles-fill')) {
+        map.setLayoutProperty('pakistan-pmtiles-fill', 'visibility', visibility);
+      }
+      if (map.getLayer('pakistan-pmtiles-stroke')) {
+        map.setLayoutProperty('pakistan-pmtiles-stroke', 'visibility', visibility);
+      }
+    });
+
+    document.getElementById('geojson-toggle').addEventListener('change', (e) => {
+      const visibility = e.target.checked ? 'visible' : 'none';
+      if (map.getLayer('pakistan-geojson-fill')) {
+        map.setLayoutProperty('pakistan-geojson-fill', 'visibility', visibility);
+      }
+      if (map.getLayer('pakistan-geojson-stroke')) {
+        map.setLayoutProperty('pakistan-geojson-stroke', 'visibility', visibility);
+      }
+    });
+
+    document.getElementById('water-toggle').addEventListener('change', (e) => {
+      const visibility = e.target.checked ? 'visible' : 'none';
+      if (map.getLayer('water-fill')) {
+        map.setLayoutProperty('water-fill', 'visibility', visibility);
+      }
+      if (map.getLayer('water-stroke')) {
+        map.setLayoutProperty('water-stroke', 'visibility', visibility);
+      }
+    });
+
+    document.getElementById('traffic-toggle').addEventListener('change', (e) => {
+      const visibility = e.target.checked ? 'visible' : 'none';
+      if (map.getLayer('traffic-points')) {
+        map.setLayoutProperty('traffic-points', 'visibility', visibility);
+      }
+    });
+
+    document.getElementById('trafac-toggle').addEventListener('change', (e) => {
+      const visibility = e.target.checked ? 'visible' : 'none';
+      if (map.getLayer('trafac-points')) {
+        map.setLayoutProperty('trafac-points', 'visibility', visibility);
+      }
+    });
+
+    // Error handling
+    map.on('error', (e) => {
+      console.error('Map error:', e);
+    });
+
+    console.log('Map initialization complete');
+  </script>
+</body>
+</html>
